@@ -16,6 +16,7 @@
 import numpy as np
 import pytest
 from proeval.utils.metrics import (
+    compute_samples_to_stay_within_threshold,
     compute_samples_to_threshold,
     embedding_coverage,
     failure_rate,
@@ -128,3 +129,48 @@ def test_compute_samples_multiple_runs():
     means, stds = compute_samples_to_threshold(results, true_mean=0.0, thresholds=[0.05])
     assert means["method"][0.05] == pytest.approx(3.0)
     assert stds["method"][0.05] > 0.0
+
+
+def test_stay_within_differs_from_first_crossing():
+    # enters the 0.05 band at n=2, leaves at n=3, re-enters for good at n=4
+    results = {"method": {"estimates": [[0.5, 0.01, 0.3, 0.02, 0.01]]}}
+    first, _ = compute_samples_to_threshold(results, true_mean=0.0, thresholds=[0.05])
+    stay, _, cens = compute_samples_to_stay_within_threshold(
+        results, true_mean=0.0, thresholds=[0.05]
+    )
+    assert first["method"][0.05] == pytest.approx(2.0)
+    assert stay["method"][0.05] == pytest.approx(4.0)
+    assert cens["method"][0.05] == 0.0
+
+
+def test_stay_within_constant_estimator_in_band():
+    results = {"method": {"estimates": [[0.001] * 10]}}
+    stay, _, _ = compute_samples_to_stay_within_threshold(
+        results, true_mean=0.0, thresholds=[0.01]
+    )
+    assert stay["method"][0.01] == pytest.approx(1.0)
+
+
+def test_stay_within_reports_censored_runs():
+    results = {"method": {"estimates": [[0.5, 0.01, 0.01, 0.4], [0.5, 0.4, 0.01, 0.01]]}}
+    stay, _, cens = compute_samples_to_stay_within_threshold(
+        results, true_mean=0.0, thresholds=[0.05]
+    )
+    # run 1 ends outside the band (censored at budget 4); run 2 stays from n=3
+    assert stay["method"][0.05] == pytest.approx((4 + 3) / 2)
+    assert cens["method"][0.05] == pytest.approx(0.5)
+
+
+def test_stay_within_random_sampling_is_later_than_first_crossing():
+    rng = np.random.default_rng(0)
+    p, budget = 0.5, 500
+    runs = []
+    for _ in range(100):
+        draws = rng.random(budget) < p
+        runs.append(list(np.cumsum(draws) / np.arange(1, budget + 1)))
+    results = {"random": {"estimates": runs}}
+    first, _ = compute_samples_to_threshold(results, true_mean=p, thresholds=[0.05])
+    stay, _, _ = compute_samples_to_stay_within_threshold(
+        results, true_mean=p, thresholds=[0.05]
+    )
+    assert stay["random"][0.05] > 3 * first["random"][0.05]

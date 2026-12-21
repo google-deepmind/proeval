@@ -25,6 +25,7 @@ Public API::
 from proeval.utils.dataset import Dataset
 from proeval.utils.metrics import (
     compute_all_metrics,
+    compute_samples_to_stay_within_threshold,
     compute_samples_to_threshold,
     embedding_coverage,
     failure_rate,
@@ -45,6 +46,7 @@ __all__ = [
     "compute_all_metrics",
     "get_question_embeddings",
     "compute_samples_to_threshold",
+    "compute_samples_to_stay_within_threshold",
     "print_results_table",
     "MODEL_NAME_MAP",
 ]

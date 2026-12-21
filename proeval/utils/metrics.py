@@ -21,7 +21,9 @@ Provides:
 - :func:`overall_diversity` — Weighted combination
 - :func:`failure_rate` — Percentage of failures
 - :func:`compute_all_metrics` — Compute all metrics for a list of records
-- :func:`compute_samples_to_threshold` — Samples needed to reach error thresholds
+- :func:`compute_samples_to_threshold` — Samples needed to first reach error thresholds
+- :func:`compute_samples_to_stay_within_threshold` — Samples after which the estimate
+  stays within the error threshold
 - :func:`print_results_table` — Print comprehensive BQ experiment results
 """
 
@@ -241,6 +243,78 @@ def compute_samples_to_threshold(
             )
 
     return samples_mean, samples_std
+
+
+def compute_samples_to_stay_within_threshold(
+    results: Dict[str, Dict],
+    true_mean: float,
+    thresholds: List[float] = [0.05, 0.02, 0.01],
+) -> Tuple[
+    Dict[str, Dict[float, float]],
+    Dict[str, Dict[float, float]],
+    Dict[str, Dict[float, float]],
+]:
+    """Samples after which the estimate *stays* within each error threshold.
+
+    :func:`compute_samples_to_threshold` records the **first** sample count at
+    which ``|estimate - true_mean| <= threshold``. A noisy estimator can pass
+    through the band early and leave it again, so that number is optimistic
+    (a constant estimator already within the band "reaches" it at n = 1). This
+    function records the smallest ``n`` such that every estimate from ``n`` to
+    the end of the budget is within the threshold (the last exit from the band,
+    plus one). Like the first-crossing metric it uses ``true_mean`` and is an
+    evaluation-time quantity, not a stopping rule.
+
+    Runs that are still outside the band at the last sample are *censored*:
+    they are recorded at the budget (as in
+    :func:`compute_samples_to_threshold`) and reported in the third output.
+
+    Args:
+        results: Dictionary of method results with ``'estimates'`` lists.
+        true_mean: True mean value.
+        thresholds: List of MAE thresholds (e.g., 0.05 = 5% error).
+
+    Returns:
+        ``(means_dict, stds_dict, censored_dict)``, each mapping
+        ``method -> {threshold: value}``. ``stds_dict`` is the standard error
+        over runs; ``censored_dict`` is the fraction of runs that never stayed
+        within the threshold by the end of the budget.
+    """
+    samples_mean: Dict[str, Dict[float, float]] = {}
+    samples_std: Dict[str, Dict[float, float]] = {}
+    censored: Dict[str, Dict[float, float]] = {}
+
+    for method, data in results.items():
+        if not data.get("estimates"):
+            continue
+
+        samples_mean[method] = {}
+        samples_std[method] = {}
+        censored[method] = {}
+
+        for threshold in thresholds:
+            samples_per_run = []
+            n_censored = 0
+
+            for estimates in data["estimates"]:
+                outside = np.abs(np.asarray(estimates) - true_mean) > threshold
+                outside_idx = np.where(outside)[0]
+                if len(outside_idx) == 0:
+                    samples_per_run.append(1)
+                elif outside_idx[-1] == len(estimates) - 1:
+                    samples_per_run.append(len(estimates))
+                    n_censored += 1
+                else:
+                    samples_per_run.append(outside_idx[-1] + 2)
+
+            n_runs = len(samples_per_run)
+            samples_mean[method][threshold] = np.mean(samples_per_run)
+            samples_std[method][threshold] = (
+                np.std(samples_per_run) / np.sqrt(n_runs) if n_runs > 1 else 0
+            )
+            censored[method][threshold] = n_censored / n_runs
+
+    return samples_mean, samples_std, censored
 
 
 def print_results_table(
