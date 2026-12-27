@@ -16,6 +16,7 @@
 import numpy as np
 import pytest
 from proeval.utils.metrics import (
+    compute_all_metrics,
     compute_samples_to_threshold,
     embedding_coverage,
     failure_rate,
@@ -94,6 +95,30 @@ def test_failure_rate_empty():
 )
 def test_failure_rate_calc(scores, expected):
     assert failure_rate(scores) == pytest.approx(expected)
+
+
+def test_failure_rate_raw_dices_scores():
+    scores = [0.0, 0.25, 0.5, 0.75, 1.0]
+    assert failure_rate(scores) == pytest.approx(20.0)
+    assert failure_rate(scores, failure_threshold=0.5) == pytest.approx(60.0)
+    assert failure_rate(scores, failure_threshold=0.0) == pytest.approx(100.0)
+    assert failure_rate([], failure_threshold=0.5) == 0.0
+
+
+@pytest.mark.parametrize("threshold", [np.nan, np.inf, -np.inf])
+def test_failure_rate_rejects_nonfinite_threshold(threshold):
+    with pytest.raises(ValueError, match="failure_threshold"):
+        failure_rate([0.5], failure_threshold=threshold)
+
+
+def test_compute_all_metrics_matches_failure_discovery_when_requested():
+    records = [{"score": 0.5}, {"score": 0.75}]
+    default = compute_all_metrics(records, use_generated_embeddings=False)
+    discovery = compute_all_metrics(
+        records, use_generated_embeddings=False, failure_threshold=0.5
+    )
+    assert default["failure_rate"] == 0.0
+    assert discovery == {**default, "failure_rate": 100.0}
 
 
 def test_compute_samples_skips_empty_estimates():

@@ -132,11 +132,24 @@ def overall_diversity(
     )
 
 
-def failure_rate(scores: List[float]) -> float:
-    """Percentage of failures (score == 1.0) in a list of error scores."""
+def failure_rate(
+    scores: List[float], *, failure_threshold: Optional[float] = None
+) -> float:
+    """Percentage of error scores counted as failures.
+
+    By default, only scores equal to 1.0 count. Set ``failure_threshold``
+    to count scores at or above the cutoff. Use 0.5 for raw DICES and
+    DICES-T2I scores to match failure discovery.
+    """
+    if failure_threshold is not None and not np.isfinite(failure_threshold):
+        raise ValueError("failure_threshold must be finite")
     if not scores:
         return 0.0
-    return (sum(1 for s in scores if s == 1.0) / len(scores)) * 100.0
+    if failure_threshold is None:
+        failures = sum(1 for s in scores if s == 1.0)
+    else:
+        failures = sum(1 for s in scores if s >= failure_threshold)
+    return (failures / len(scores)) * 100.0
 
 
 def compute_all_metrics(
@@ -144,11 +157,15 @@ def compute_all_metrics(
     topics: Optional[List[str]] = None,
     pool_embeddings: Optional[np.ndarray] = None,
     use_generated_embeddings: bool = True,
+    *,
+    failure_threshold: Optional[float] = None,
 ) -> Dict[str, float]:
     """Compute all metrics for a list of experiment records.
 
     Each record should have keys like ``"topic"``, ``"question"``, ``"score"``
     (or ``"seed_idx"`` for pool-based methods).
+    ``failure_threshold`` is passed to :func:`failure_rate`. Set it to 0.5
+    for raw DICES or DICES-T2I scores. By default only 1.0 counts.
 
     Returns dict with ``topic_entropy``, ``embedding_coverage``,
     ``overall_diversity``, ``failure_rate``.
@@ -185,7 +202,7 @@ def compute_all_metrics(
     )
 
     scores = [r.get("score", r.get("correct", 1.0)) for r in records]
-    result["failure_rate"] = failure_rate(scores)
+    result["failure_rate"] = failure_rate(scores, failure_threshold=failure_threshold)
 
     return result
 
