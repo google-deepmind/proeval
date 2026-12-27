@@ -693,8 +693,13 @@ from proeval.utils import topic_entropy, embedding_coverage, failure_rate
 
 te = topic_entropy(["math", "geometry", "algebra", "math"])  # 0-100%
 ec = embedding_coverage(embeddings_array)                     # 0-1
-fr = failure_rate([1.0, 0.0, 1.0, 0.0, 0.0])                # 60.0%
+fr = failure_rate([1.0, 0.0, 1.0, 0.0, 0.0])                # 40.0%
 ```
+
+By default, `failure_rate` and `compute_all_metrics` count only scores equal
+to 1.0. For raw DICES or DICES-T2I errors, pass `failure_threshold=0.5`
+to either function to match failure discovery. For example,
+`failure_rate([0.5, 0.75], failure_threshold=0.5)` returns 100.0.
 
 ### Model Name Resolution
 
